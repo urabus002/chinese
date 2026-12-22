@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0a84ff">
+<meta name="description" content="Scan Chinese text, read it with Pinyin, translate selections, and listen to native-speed audio. 100% free PWA.">
+<title>汉字助手 · Chinese Reader</title>
+<script src="https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/dist/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js/dist/tesseract.min.js"></script>
+<style>
+:root{
+  --bg:#f2f2f7; --card:#ffffff; --text:#1c1c1e; --sub:#6c6c70;
+  --accent:#0a84ff; --accent-press:#0066cc; --danger:#ff453a;
+  --border:rgba(0,0,0,.08); --shadow:0 2px 12px rgba(0,0,0,.07);
+  --radius:16px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#1c1c1e; --card:#2c2c2e; --text:#f2f2f7; --sub:#98989f;
+    --accent:#0a84ff; --accent-press:#409cff; --danger:#ff6961;
+    --border:rgba(255,255,255,.12); --shadow:0 2px 12px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;}
+#app{max-width:680px;margin:0 auto;padding:0 14px calc(120px + env(safe-area-inset-bottom));}
+header{position:sticky;top:0;z-index:20;background:var(--bg);
+  padding:calc(env(safe-area-inset-top) + 10px) 0 10px;display:flex;align-items:center;gap:10px;}
+header h1{font-size:19px;margin:0;font-weight:700;flex:1;}
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
+  border:1px solid var(--border);padding:16px;margin-bottom:14px;}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  border:none;border-radius:14px;padding:15px 18px;font-size:16px;font-weight:600;
+  cursor:pointer;min-height:48px;-webkit-user-select:none;user-select:none;
+  transition:transform .08s ease, opacity .2s;}
+.btn:active{transform:scale(.97);}
+.btn-primary{background:var(--accent);color:#fff;width:100%;}
+.btn-primary:active{background:var(--accent-press);}
+.btn-secondary{background:var(--card);color:var(--accent);border:1.5px solid var(--accent);}
+.btn-ghost{background:transparent;color:var(--accent);padding:10px 12px;min-height:40px;}
+.btn-danger{background:var(--danger);color:#fff;}
+.btn[disabled]{opacity:.45;pointer-events:none;}
+.row{display:flex;gap:10px;flex-wrap:wrap;}
+.row .btn{flex:1;}
+textarea{width:100%;min-height:120px;border:1px solid var(--border);border-radius:12px;
+  background:var(--bg);color:var(--text);font-size:18px;line-height:1.6;
+  padding:12px;resize:vertical;font-family:inherit;}
+label.lbl{display:block;font-size:13px;font-weight:600;color:var(--sub);
+  text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px 2px;}
+.progress-wrap{display:none;margin-top:12px;}
+.progress-track{height:8px;border-radius:99px;background:var(--bg);overflow:hidden;}
+.progress-bar{height:100%;width:0%;background:var(--accent);border-radius:99px;
+  transition:width .25s ease;}
+.progress-status{font-size:13px;color:var(--sub);margin-top:6px;}
+.hidden{display:none !important;}
+
+/* --- Screen 2 reader --- */
+#reader{user-select:text;-webkit-user-select:text;line-height:2.05;
+  font-size:24px;word-break:break-word;text-align:left;}
+#reader ruby{ruby-align:center;margin:0 1px;}
+#reader rt{font-size:12px;color:var(--accent);font-weight:600;
+  user-select:none;-webkit-user-select:none;pointer-events:none;}
+#reader .punct{color:var(--sub);font-size:22px;}
+.reader-wrap{max-height:52vh;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+
+/* --- Bottom drawer --- */
+#drawer{position:fixed;left:0;right:0;bottom:0;z-index:50;
+  background:var(--card);border-top:1px solid var(--border);
+  border-radius:20px 20px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.18);
+  padding:10px 16px calc(env(safe-area-inset-bottom) + 14px);
+  transform:translateY(105%);transition:transform .28s cubic-bezier(.32,.72,.35,1);
+  max-width:680px;margin:0 auto;}
+#drawer.open{transform:translateY(0);}
+.grabber{width:38px;height:5px;border-radius:99px;background:var(--border);margin:0 auto 10px;}
+#sel-chinese{font-size:22px;font-weight:700;word-break:break-word;}
+#sel-pinyin{color:var(--accent);font-size:15px;font-weight:600;margin-top:2px;word-break:break-word;}
+#sel-translation{color:var(--sub);font-size:15px;line-height:1.5;margin-top:8px;min-height:20px;}
+.drawer-actions{display:flex;gap:10px;align-items:center;margin-top:12px;}
+.drawer-actions .btn{flex:1;padding:12px;min-height:46px;}
+.slider-row{display:flex;align-items:center;gap:12px;margin-top:12px;}
+.slider-row input[type=range]{flex:1;accent-color:var(--accent);height:34px;}
+#speedLabel{font-size:14px;font-weight:700;color:var(--accent);min-width:52px;text-align:right;}
+select#voicePick{appearance:auto;-webkit-appearance:menulist;}
+.hint{font-size:13px;color:var(--sub);text-align:center;margin:10px 0 0;}
+a.fallback{color:var(--accent);font-size:14px;}
+</style>
+<base target="_blank">
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= SCREEN 1 : SCAN / INPUT ================= -->
+  <section id="screen1">
+    <header><h1>📷 汉字助手 Scanner</h1></header>
+
+    <div class="card">
+      <label class="lbl">Get Chinese text from a photo</label>
+      <div class="row">
+        <button class="btn btn-primary" id="btnCamera">📸 Take Photo</button>
+        <button class="btn btn-secondary" id="btnUpload">🖼️ Upload Photo</button>
+      </div>
+      <input type="file" id="inputCamera" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="inputUpload" accept="image/*" class="hidden">
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+        <div class="progress-status" id="progressStatus">Preparing scanner…</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label class="lbl" for="textInput">Detected / editable Simplified Chinese text</label>
+      <textarea id="textInput" placeholder="Paste or type Simplified Chinese here… (粘贴简体中文)"></textarea>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn btn-ghost" id="btnSample">✨ Load sample: 你好，欢迎学习中文！</button>
+        <button class="btn btn-ghost" id="btnClear">🗑 Clear</button>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="btnStudy">Study Text →</button>
+    <p class="hint">Highlight any word on the next screen for instant Pinyin, translation &amp; audio.</p>
+  </section>
+
+  <!-- ================= SCREEN 2 : READER ================= -->
+  <section id="screen2" class="hidden">
+    <header>
+      <button class="btn btn-ghost" id="btnBack">← Back</button>
+      <h1>📖 Reader</h1>
+      <button class="btn btn-ghost" id="btnCheck">🔍 Check</button>
+    </header>
+
+    <div class="card reader-wrap"><div id="reader"></div></div>
+
+    <button class="btn btn-primary" id="btnReadAll">▶️ Play Full Text</button>
+    <p class="hint">Tap &amp; hold to select Chinese text, or tap “🔍 Check” after highlighting.</p>
+  </section>
+</div>
+
+<!-- ================= SELECTION DRAWER ================= -->
+<div id="drawer">
+  <div class="grabber"></div>
+  <div id="sel-chinese">—</div>
+  <div id="sel-pinyin"></div>
+  <div id="sel-translation">Select Chinese text above…</div>
+  <div class="drawer-actions">
+    <button class="btn btn-primary" id="btnPlay">▶️ Play Audio</button>
+    <button class="btn btn-danger" id="btnStop">⏹ Stop</button>
+  </div>
+  <div class="slider-row">
+    <span style="font-size:13px;color:var(--sub)">🐢</span>
+    <input type="range" id="speed" min="0.4" max="1.4" step="0.05" value="0.9">
+    <span style="font-size:13px;color:var(--sub)">🐇</span>
+    <span id="speedLabel">0.90×</span>
+  </div>
+  <div class="slider-row" style="margin-top:4px;">
+    <span style="font-size:13px;color:var(--sub);white-space:nowrap;">🗣 Voice</span>
+    <select id="voicePick" style="flex:1;min-height:40px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:14px;padding:0 8px;"></select>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = id => document.getElementById(id);
+
+  /* ---------- Screen navigation ---------- */
+  function showScreen(n){
+    $("screen1").classList.toggle("hidden", n !== 1);
+    $("screen2").classList.toggle("hidden", n !== 2);
+    window.scrollTo(0,0);
+    if(n === 1){ closeDrawer(); stopAudio(); }
+  }
+
+  /* ---------- Screen 1 : OCR ---------- */
+  let workerPromise = null;
+  function getWorker(){
+    if(!workerPromise){
+      workerPromise = Tesseract.createWorker("chi_sim", 1, {
+        logger: m => {
+          if(m.status === "recognizing text"){
+            setProgress(m.progress, "Reading Chinese characters… " + Math.round(m.progress*100) + "%");
+          } else {
+            setProgress(null, m.status);
+          }
+        }
+      });
+    }
+    return workerPromise;
+  }
+  function setProgress(pct, msg){
+    $("progressWrap").style.display = "block";
+    if(pct !== null && pct !== undefined) $("progressBar").style.width = Math.round(pct*100) + "%";
+    $("progressStatus").textContent = msg;
+  }
+  function setBusy(b){
+    ["btnCamera","btnUpload","btnSample","btnStudy"].forEach(id => $(id).disabled = b);
+  }
+
+  async function runOCR(file){
+    setBusy(true);
+    try{
+      setProgress(0.02, "Loading Chinese language model… (first run downloads it)");
+      const worker = await getWorker();
+      setProgress(0.05, "Scanning image…");
+      const { data } = await worker.recognize(file);
+      const text = (data.text || "").trim();
+      $("textInput").value = text;
+      setProgress(1, text ? "✅ Done! Review the text below, then tap “Study Text →”."
+                          : "⚠️ No text found — try a sharper, well-lit photo.");
+    }catch(err){
+      console.error(err);
+      setProgress(1, "⚠️ OCR failed: " + err.message);
+    }
+    setBusy(false);
+  }
+
+  $("btnCamera").addEventListener("click", () => $("inputCamera").click());
+  $("btnUpload").addEventListener("click", () => $("inputUpload").click());
+  [["inputCamera"],["inputUpload"]].forEach(([id]) => {
+    $(id).addEventListener("change", e => {
+      if(e.target.files && e.target.files[0]) runOCR(e.target.files[0]);
+      e.target.value = "";
+    });
+  });
+
+  $("btnSample").addEventListener("click", () => {
+    $("textInput").value = "你好，欢迎学习中文！今天我们学习汉字和拼音。请慢慢读，大声练习。";
+  });
+  $("btnClear").addEventListener("click", () => { $("textInput").value = ""; });
+  $("btnStudy").addEventListener("click", () => {
+    const t = $("textInput").value.trim();
+    if(!t){ $("textInput").focus(); return; }
+    renderReader(t);
+    showScreen(2);
+  });
+
+  /* ---------- Screen 2 : Ruby rendering ---------- */
+  function isChinese(ch){ return /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch); }
+
+  function renderReader(text){
+    const reader = $("reader");
+    reader.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for(const ch of text){
+      if(ch === "\n"){ frag.appendChild(document.createElement("br")); continue; }
+      if(isChinese(ch)){
+        let py = "";
+        try{ py = window.pinyinPro.pinyin(ch, { toneType: "symbol" }); }catch(e){}
+        const ruby = document.createElement("ruby");
+        ruby.textContent = ch;
+        const rt = document.createElement("rt");
+        rt.textContent = py || "?";
+        ruby.appendChild(rt);
+        frag.appendChild(ruby);
+      }else{
+        const sp = document.createElement("span");
+        sp.className = "punct";
+        sp.textContent = ch;
+        frag.appendChild(sp);
+      }
+    }
+    reader.appendChild(frag);
+  }
+
+  /* ---------- Selection handling ---------- */
+  function getSelectionText(){
+    const sel = window.getSelection();
+    if(!sel || sel.isCollapsed) return "";
+    const text = sel.toString().replace(/\s+/g, "").trim();
+    return text;
+  }
+
+  function updateDrawer(){
+    const text = getSelectionText();
+    if(!text){ closeDrawer(); return; }
+    openDrawer(text);
+  }
+
+  let translateSeq = 0;
+  async function openDrawer(text){
+    $("sel-chinese").textContent = text;
+    let py = "";
+    try{ py = window.pinyinPro.pinyin(text, { toneType: "symbol", type: "string" }); }catch(e){}
+    $("sel-pinyin").textContent = py;
+    $("sel-translation").textContent = "Translating…";
+    $("drawer").classList.add("open");
+    const seq = ++translateSeq;
+    try{
+      const url = "https://api.mymemory.translated.net/get?q=" +
+        encodeURIComponent(text) + "&langpair=zh-CN|en";
+      const res = await fetch(url);
+      const data = await res.json();
+      if(seq !== translateSeq) return;
+      let def = "";
+      if(data && data.responseData && data.responseData.translatedText &&
+         !/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(data.responseData.translatedText)){
+        def = data.responseData.translatedText;
+        if(data.responseData.match && data.responseData.match < 0.5) def += " (low-confidence)";
+      }
+      $("sel-translation").innerHTML = def
+        ? escapeHtml(def)
+        : "No free translation available. " +
+          '<a class="fallback" target="_blank" rel="noopener" href="https://translate.google.com/?sl=zh-CN&tl=en&text=' +
+          encodeURIComponent(text) + '">Google Translate ↗</a>';
+    }catch(e){
+      if(seq !== translateSeq) return;
+      $("sel-translation").innerHTML = "Offline or rate-limited. " +
+        '<a class="fallback" target="_blank" rel="noopener" href="https://translate.google.com/?sl=zh-CN&tl=en&text=' +
+        encodeURIComponent(text) + '">Google Translate ↗</a> · ' +
+        '<a class="fallback" target="_blank" rel="noopener" href="https://dict.baidu.com/s?wd=' +
+        encodeURIComponent(text) + '">Dictionary ↗</a>';
+    }
+  }
+  function closeDrawer(){ $("drawer").classList.remove("open"); }
+  function escapeHtml(s){ const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+
+  document.addEventListener("selectionchange", () => {
+    if($("screen2").classList.contains("hidden")) return;
+    clearTimeout(window.__selT);
+    window.__selT = setTimeout(updateDrawer, 350);
+  });
+  $("btnCheck").addEventListener("click", updateDrawer);
+  $("drawer").addEventListener("dblclick", e => e.preventDefault());
+
+  /* ---------- Audio (speechSynthesis) ---------- */
+  const speedInput = $("speed"), speedLabel = $("speedLabel");
+  function syncSpeed(){ speedLabel.textContent = Number(speedInput.value).toFixed(2) + "×"; }
+  speedInput.addEventListener("input", syncSpeed);
+  syncSpeed();
+
+  function stopAudio(){
+    if(window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+  function speak(text){
+    if(!text) return;
+    if(!("speechSynthesis" in window)){
+      alert("Speech synthesis is not supported on this device/browser.");
+      return;
+    }
+    stopAudio();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "zh-CN";
+    u.rate = Number(speedInput.value);
+    u.pitch = 1.05;
+    const v = getBestVoice();
+    if(v) u.voice = v;
+    window.speechSynthesis.speak(u);
+  }
+  /* ---------- Voice ranking: natural female Chinese first ---------- */
+  function scoreVoice(v){
+    if(!/^zh([-_]|$)/i.test(v.lang)) return -1;
+    const n = (v.name + " " + v.lang).toLowerCase();
+    let s = 0;
+    // Natural / neural / enhanced voices sound human; "compact" sounds robotic
+    if(/neural|natural|enhanced|premium|siri/.test(n)) s += 100;
+    if(/compact/.test(n)) s -= 50;
+    // Prefer Mainland Chinese accent for studying Simplified Chinese
+    if(/cn|china|mainland|putonghua|mandarin/.test(n)) s += 20;
+    // Prefer well-known female voices
+    if(/xiaoxiao|tingting|ting-ting|meijia|sinji|tian-tian|huihui|yaoyao|lili|female|xiaoyi|xiaohan|xiaomo|xiaoxuan/.test(n)) s += 40;
+    // Prefer localService voices (always available offline on iOS)
+    if(v.localService) s += 5;
+    return s;
+  }
+  function listZhVoices(){
+    const voices = window.speechSynthesis ? (window.speechSynthesis.getVoices() || []) : [];
+    return voices.filter(v => /^zh([-_]|$)/i.test(v.lang))
+                 .sort((a,b) => scoreVoice(b) - scoreVoice(a));
+  }
+  function getBestVoice(){
+    const manual = $("voicePick").value;
+    const voices = listZhVoices();
+    if(manual){
+      const v = voices.find(x => x.name === manual);
+      if(v) return v;
+    }
+    return voices[0] || null;
+  }
+  function populateVoices(){
+    const sel = $("voicePick");
+    const prev = sel.value;
+    sel.innerHTML = "";
+    const voices = listZhVoices();
+    voices.forEach((v,i) => {
+      const opt = document.createElement("option");
+      opt.value = v.name;
+      const quality = /neural|natural|enhanced|premium|siri/i.test(v.name) ? " ⭐ natural" :
+                      (/compact/i.test(v.name) ? " (robotic)" : "");
+      opt.textContent = v.name + quality;
+      sel.appendChild(opt);
+      if(i === 0 && !prev) sel.value = v.name;   // auto-select best
+    });
+    if(prev) sel.value = prev;
+    sel.disabled = voices.length === 0;
+  }
+  if("speechSynthesis" in window){
+    window.speechSynthesis.onvoiceschanged = populateVoices;
+    populateVoices(); // some browsers fire the event before our handler is set
+  }
+
+  $("btnPlay").addEventListener("click", () => {
+    speak(getSelectionText() || $("sel-chinese").textContent);
+  });
+  $("btnStop").addEventListener("click", stopAudio);
+  $("btnReadAll").addEventListener("click", () => {
+    speak($("textInput").value.trim());
+    openDrawer($("textInput").value.trim().slice(0, 80) + ($("textInput").value.trim().length > 80 ? "…" : ""));
+  });
+  $("btnBack").addEventListener("click", () => showScreen(1));
+
+  /* Keep audio playing when screen locks / app backgrounds on iOS */
+  document.addEventListener("visibilitychange", () => {
+    if(document.hidden && window.speechSynthesis && window.speechSynthesis.speaking){
+      // iOS pauses speech in background; resume trick:
+      window.speechSynthesis.pause();
+      window.speechSynthesis.resume();
+    }
+  });
+})();
+</script>
+</body>
+</html>
